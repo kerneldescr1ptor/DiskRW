@@ -1,0 +1,11 @@
+# Build output
+.theos/
+packages/
+Payload/
+*.ipa
+*.deb
+*.dylib.tmp
+
+# OS noise
+.DS_Store
+Thumbs.db
