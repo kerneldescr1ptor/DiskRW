@@ -8,6 +8,7 @@ read/write panel has been removed; the Kernel tab is now a live exploit log.
 The Dock injection feature from the original project (`five_icon_dock`) has been
 removed, along with the SpringBoard `RemoteCall` injection path. Nothing is
 injected into SpringBoard.
+Made by Malcev Demid. Tested on my IPhone 15 pro on IOS 17.1.1
 
 ## Features
 
