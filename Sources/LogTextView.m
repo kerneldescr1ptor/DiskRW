@@ -39,6 +39,16 @@ static void log_file_open(void) {
     if (docs.length == 0) return;
 
     NSString *path = [docs stringByAppendingPathComponent:@"last_run.log"];
+    NSString *prev = [docs stringByAppendingPathComponent:@"previous_run.log"];
+
+    // Preserve the log of the previous launch. If the app was killed during
+    // the exploit, previous_run.log still contains the last lines it reached.
+    NSFileManager *fm = [NSFileManager defaultManager];
+    if ([fm fileExistsAtPath:path]) {
+        [fm removeItemAtPath:prev error:NULL];
+        [fm moveItemAtPath:path toPath:prev error:NULL];
+    }
+
     strlcpy(log_file_path, path.fileSystemRepresentation, sizeof(log_file_path));
     log_file = fopen(log_file_path, "w");
 }
