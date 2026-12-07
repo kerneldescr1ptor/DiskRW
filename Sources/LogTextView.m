@@ -8,16 +8,40 @@
 #import "LogTextView.h"
 #include <pthread.h>
 #include <string.h>
+#include <stdio.h>
+#include <limits.h>
 
-#define LOG_MAX_LINES   50000
-#define LOG_TRIM_TO     30000
-#define LOG_LINE_SIZE   2560
+// The old 50000 x 2560 buffer reserved 128 MB of BSS inside an app that is
+// simultaneously mapping gigabytes of wired pages for the kernel exploit. iOS
+// jetsam kills the process long before that buffer is useful, which looks like
+// "the app closes by itself". 4 MB is more than enough for a full exploit log.
+#define LOG_MAX_LINES   4096
+#define LOG_TRIM_TO     2048
+#define LOG_LINE_SIZE   1024
 
 static char            log_buf[LOG_MAX_LINES][LOG_LINE_SIZE];
 static int             log_count = 0;
 static int             log_dirty = 0;
 static pthread_mutex_t log_mutex;
 static volatile int    log_mutex_ready = 0;
+
+// Mirror the log into Documents/last_run.log and flush every line. If the
+// exploit panics the kernel or the app is killed, the last visible line is
+// still on disk and can be inspected after the restart.
+static FILE *log_file = NULL;
+static char  log_file_path[PATH_MAX];
+
+static void log_file_open(void) {
+    if (log_file) return;
+
+    NSString *docs = NSSearchPathForDirectoriesInDomains(
+        NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    if (docs.length == 0) return;
+
+    NSString *path = [docs stringByAppendingPathComponent:@"last_run.log"];
+    strlcpy(log_file_path, path.fileSystemRepresentation, sizeof(log_file_path));
+    log_file = fopen(log_file_path, "w");
+}
 
 static void log_mutex_setup(void) {
     if (!log_mutex_ready) {
@@ -31,6 +55,15 @@ void log_init(void) {
     pthread_mutex_lock(&log_mutex);
     log_count = 0;
     log_dirty = 0;
+    if (log_file) {
+        fclose(log_file);
+        log_file = NULL;
+    }
+    log_file_open();
+    if (log_file) {
+        fputs("=== DiskR/W session start ===\n", log_file);
+        fflush(log_file);
+    }
     pthread_mutex_unlock(&log_mutex);
 }
 
@@ -52,6 +85,12 @@ void log_write(const char *msg) {
             log_count++;
             log_dirty = 1;
             line_pos = 0;
+
+            if (log_file) {
+                fputs(line_buf, log_file);
+                fputc('\n', log_file);
+                fflush(log_file);
+            }
         } else {
             if (line_pos < LOG_LINE_SIZE - 1) {
                 line_buf[line_pos++] = *msg;
