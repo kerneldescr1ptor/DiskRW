@@ -7,19 +7,18 @@
 //
 
 #import "DRRootViewController.h"
+#import "DRExploitManager.h"
 #import "LogTextView.h"
 #import "kexploit/kexploit_opa334.h"
 #import "kexploit/krw.h"
 #import "kexploit/offsets.h"
-#import "utils/sandbox.h"
+
+#include <unistd.h>
 
 extern uint64_t g_kernel_base;
 extern uint64_t g_kernel_slide;
 
-static BOOL gKRWReady = NO;
-static dispatch_queue_t gKRWQueue = NULL;
-
-static UIColor *dr_green(void) { return [UIColor colorWithRed:0.36 green:1.00 blue:0.52 alpha:1.0]; }
+static UIColor *dr_text(void)  { return [UIColor whiteColor]; }
 static UIColor *dr_dim(void)   { return [UIColor colorWithWhite:0.55 alpha:1.0]; }
 static UIColor *dr_panel(void) { return [UIColor colorWithWhite:0.09 alpha:1.0]; }
 static UIColor *dr_stroke(void){ return [UIColor colorWithWhite:0.22 alpha:1.0]; }
@@ -70,18 +69,23 @@ static void dr_dump(const uint8_t *buf, uint64_t addr, uint64_t len) {
 
 @implementation DRRootViewController
 
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
 
-    self.view.backgroundColor = [UIColor colorWithRed:0.025 green:0.03 blue:0.04 alpha:1.0];
-    log_init();
-
-    if (gKRWQueue == NULL) {
-        gKRWQueue = dispatch_queue_create("com.diskrw.krw", DISPATCH_QUEUE_SERIAL);
-    }
+    self.view.backgroundColor = [UIColor blackColor];
 
     [self buildInterface];
-    [self beginExploit];
+
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(exploitStateChanged:)
+                                                 name:DRExploitStateChangedNotification
+                                               object:nil];
+    [[DRExploitManager shared] start];
+    [self refreshStatus];
 
     UITapGestureRecognizer *tap =
         [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(dismissKeyboard)];
@@ -104,8 +108,8 @@ static void dr_dump(const uint8_t *buf, uint64_t addr, uint64_t len) {
     UITextField *f = [[UITextField alloc] init];
     f.text = text;
     f.placeholder = placeholder;
-    f.textColor = dr_green();
-    f.tintColor = dr_green();
+    f.textColor = dr_text();
+    f.tintColor = dr_text();
     f.backgroundColor = dr_panel();
     f.font = [UIFont monospacedSystemFontOfSize:13 weight:UIFontWeightRegular];
     f.borderStyle = UITextBorderStyleNone;
@@ -170,7 +174,7 @@ static void dr_dump(const uint8_t *buf, uint64_t addr, uint64_t len) {
         [root.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-8],
     ]];
 
-    UILabel *title = [self labelWithText:@"DiskR/W" size:27 color:dr_green() bold:YES];
+    UILabel *title = [self labelWithText:@"DiskR/W" size:27 color:dr_text() bold:YES];
     UILabel *subtitle = [self labelWithText:@"darksword kernel exploit • in-process kernel r/w"
                                       size:10 color:dr_dim() bold:NO];
     subtitle.numberOfLines = 0;
@@ -178,7 +182,7 @@ static void dr_dump(const uint8_t *buf, uint64_t addr, uint64_t len) {
     [root addArrangedSubview:subtitle];
 
     self.statusLabel = [self labelWithText:@"[BOOT] starting exploit..."
-                                     size:11 color:[UIColor systemOrangeColor] bold:YES];
+                                     size:11 color:[UIColor colorWithWhite:0.65 alpha:1.0] bold:YES];
     self.statusLabel.numberOfLines = 0;
     [root addArrangedSubview:self.statusLabel];
 
@@ -197,10 +201,10 @@ static void dr_dump(const uint8_t *buf, uint64_t addr, uint64_t len) {
     [self.logView setContentHuggingPriority:1 forAxis:UILayoutConstraintAxisVertical];
     [root addArrangedSubview:self.logView];
 
-    [root addArrangedSubview:[self labelWithText:@"KERNEL R/W" size:11 color:dr_green() bold:YES]];
+    [root addArrangedSubview:[self labelWithText:@"KERNEL R/W" size:11 color:dr_text() bold:YES]];
 
     self.addrField = [self fieldWithText:@"0xfffffff007004000" placeholder:@"kernel address (hex)"];
-    UIButton *baseButton = [self buttonWithTitle:@"BASE" color:dr_green() action:@selector(onUseBase:)];
+    UIButton *baseButton = [self buttonWithTitle:@"BASE" color:dr_text() action:@selector(onUseBase:)];
     [baseButton.widthAnchor constraintEqualToConstant:62].active = YES;
     [root addArrangedSubview:[self rowWithViews:@[
         [self rowLabel:@"ADDR"], self.addrField, baseButton
@@ -208,23 +212,23 @@ static void dr_dump(const uint8_t *buf, uint64_t addr, uint64_t len) {
 
     self.lenField = [self fieldWithText:@"0x40" placeholder:@"length (hex)"];
     [self.lenField.widthAnchor constraintEqualToConstant:84].active = YES;
-    UIButton *readButton = [self buttonWithTitle:@"READ" color:dr_green() action:@selector(onRead:)];
-    UIButton *read64Button = [self buttonWithTitle:@"READ 64" color:dr_green() action:@selector(onRead64:)];
+    UIButton *readButton = [self buttonWithTitle:@"READ" color:dr_text() action:@selector(onRead:)];
+    UIButton *read64Button = [self buttonWithTitle:@"READ 64" color:dr_text() action:@selector(onRead64:)];
     [root addArrangedSubview:[self rowWithViews:@[
         [self rowLabel:@"LEN"], self.lenField, readButton, read64Button
     ]]];
 
     self.valueField = [self fieldWithText:@"0x0" placeholder:@"value (hex)"];
-    UIButton *writeButton = [self buttonWithTitle:@"WRITE 64" color:[UIColor systemPinkColor]
+    UIButton *writeButton = [self buttonWithTitle:@"WRITE 64" color:dr_text()
                                            action:@selector(onWrite64:)];
     [writeButton.widthAnchor constraintEqualToConstant:96].active = YES;
     [root addArrangedSubview:[self rowWithViews:@[
         [self rowLabel:@"VALUE"], self.valueField, writeButton
     ]]];
 
-    UIButton *sbxButton = [self buttonWithTitle:@"ESCAPE SANDBOX (kernel-only, no injection)"
-                                         color:[UIColor systemYellowColor]
-                                        action:@selector(onEscapeSandbox:)];
+    UIButton *sbxButton = [self buttonWithTitle:@"ENABLE ROOT + FILESYSTEM ACCESS (ucred + sandbox)"
+                                         color:dr_text()
+                                        action:@selector(onEscalate:)];
     [sbxButton.heightAnchor constraintEqualToConstant:34].active = YES;
     [root addArrangedSubview:sbxButton];
 
@@ -234,42 +238,36 @@ static void dr_dump(const uint8_t *buf, uint64_t addr, uint64_t len) {
     [root addArrangedSubview:hint];
 }
 
-#pragma mark - Exploit
+#pragma mark - Exploit state
 
-- (void)beginExploit {
-    printf("[*] DiskR/W v1.0\n");
-    printf("[*] target: %s / iOS %s\n",
-           [[[UIDevice currentDevice] model] UTF8String],
-           [[[UIDevice currentDevice] systemVersion] UTF8String]);
-    printf("[*] running darksword kernel exploit...\n");
+- (void)refreshStatus {
+    DRExploitManager *manager = [DRExploitManager shared];
 
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        int ret = kexploit_opa334();
-        if (ret != 0) {
-            printf("[-] kexploit_opa334 returned %d\n", ret);
-            dispatch_async(dispatch_get_main_queue(), ^{
-                self.statusLabel.text = @"[FAIL] exploit did not complete";
-                self.statusLabel.textColor = [UIColor systemRedColor];
-            });
-            return;
-        }
-
-        printf("[+] kernel base : 0x%llx\n", (unsigned long long)g_kernel_base);
-        printf("[+] kernel slide: 0x%llx\n", (unsigned long long)g_kernel_slide);
-        printf("[+] full kernel read/write is now available\n");
-
-        gKRWReady = YES;
-
-        dispatch_async(dispatch_get_main_queue(), ^{
-            self.statusLabel.text = @"[READY] full kernel r/w";
-            self.statusLabel.textColor = dr_green();
-            self.baseLabel.text = [NSString stringWithFormat:@"base: 0x%llx    slide: 0x%llx",
-                                   (unsigned long long)g_kernel_base,
-                                   (unsigned long long)g_kernel_slide];
+    if (manager.ready) {
+        self.statusLabel.text = manager.escalated
+            ? @"[READY] kernel r/w • root + no sandbox"
+            : @"[READY] full kernel r/w";
+        self.statusLabel.textColor = dr_text();
+        self.baseLabel.text = [NSString stringWithFormat:@"base: 0x%llx    slide: 0x%llx",
+                               (unsigned long long)manager.kernelBase,
+                               (unsigned long long)manager.kernelSlide];
+        if (self.addrField.text.length == 0 || [self.addrField.text isEqualToString:@"0x0"]) {
             self.addrField.text = [NSString stringWithFormat:@"0x%llx",
-                                   (unsigned long long)g_kernel_base];
-        });
-    });
+                                   (unsigned long long)manager.kernelBase];
+        }
+    } else if (manager.running) {
+        self.statusLabel.text = @"[BOOT] running darksword kernel exploit...";
+        self.statusLabel.textColor = [UIColor colorWithWhite:0.65 alpha:1.0];
+        self.baseLabel.text = @"base: —    slide: —";
+    } else {
+        self.statusLabel.text = @"[FAIL] exploit did not complete";
+        self.statusLabel.textColor = [UIColor colorWithWhite:0.60 alpha:1.0];
+        self.baseLabel.text = @"base: —    slide: —";
+    }
+}
+
+- (void)exploitStateChanged:(NSNotification *)notification {
+    [self refreshStatus];
 }
 
 #pragma mark - Actions
@@ -285,7 +283,7 @@ static void dr_dump(const uint8_t *buf, uint64_t addr, uint64_t len) {
 
 - (void)onRead:(UIButton *)sender {
     [self dismissKeyboard];
-    if (!gKRWReady) { printf("[-] kernel r/w not ready yet\n"); return; }
+    if (![DRExploitManager shared].ready) { printf("[-] kernel r/w not ready yet\n"); return; }
 
     uint64_t addr = dr_parse_hex(self.addrField.text, 0);
     uint64_t len = dr_parse_hex(self.lenField.text, 0x40);
@@ -296,7 +294,7 @@ static void dr_dump(const uint8_t *buf, uint64_t addr, uint64_t len) {
     if (len == 0) len = 8;
     if (len > 0x1000) len = 0x1000;
 
-    dispatch_async(gKRWQueue, ^{
+    dispatch_async([DRExploitManager shared].krwQueue, ^{
         printf("[R] 0x%llx len=0x%llx\n",
                (unsigned long long)addr, (unsigned long long)len);
         uint8_t *buf = malloc((size_t)len);
@@ -309,7 +307,7 @@ static void dr_dump(const uint8_t *buf, uint64_t addr, uint64_t len) {
 
 - (void)onRead64:(UIButton *)sender {
     [self dismissKeyboard];
-    if (!gKRWReady) { printf("[-] kernel r/w not ready yet\n"); return; }
+    if (![DRExploitManager shared].ready) { printf("[-] kernel r/w not ready yet\n"); return; }
 
     uint64_t addr = dr_parse_hex(self.addrField.text, 0);
     if (!is_kaddr_valid(addr)) {
@@ -317,7 +315,7 @@ static void dr_dump(const uint8_t *buf, uint64_t addr, uint64_t len) {
         return;
     }
 
-    dispatch_async(gKRWQueue, ^{
+    dispatch_async([DRExploitManager shared].krwQueue, ^{
         uint64_t value = kread64(addr);
         printf("[R64] 0x%llx = 0x%016llx\n",
                (unsigned long long)addr, (unsigned long long)value);
@@ -326,7 +324,7 @@ static void dr_dump(const uint8_t *buf, uint64_t addr, uint64_t len) {
 
 - (void)onWrite64:(UIButton *)sender {
     [self dismissKeyboard];
-    if (!gKRWReady) { printf("[-] kernel r/w not ready yet\n"); return; }
+    if (![DRExploitManager shared].ready) { printf("[-] kernel r/w not ready yet\n"); return; }
 
     uint64_t addr = dr_parse_hex(self.addrField.text, 0);
     uint64_t value = dr_parse_hex(self.valueField.text, 0);
@@ -348,7 +346,7 @@ static void dr_dump(const uint8_t *buf, uint64_t addr, uint64_t len) {
     [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:@"Write" style:UIAlertActionStyleDestructive
                                             handler:^(UIAlertAction *a) {
-        dispatch_async(gKRWQueue, ^{
+        dispatch_async([DRExploitManager shared].krwQueue, ^{
             uint64_t before = kread64(confirmAddr);
             kwrite64(confirmAddr, confirmValue);
             uint64_t after = kread64(confirmAddr);
@@ -363,22 +361,27 @@ static void dr_dump(const uint8_t *buf, uint64_t addr, uint64_t len) {
     [self presentViewController:alert animated:YES completion:nil];
 }
 
-- (void)onEscapeSandbox:(UIButton *)sender {
-    if (!gKRWReady) { printf("[-] kernel r/w not ready yet\n"); return; }
+- (void)onEscalate:(UIButton *)sender {
+    DRExploitManager *manager = [DRExploitManager shared];
+    if (!manager.ready) { printf("[-] kernel r/w not ready yet\n"); return; }
+
+    if (manager.escalated) {
+        printf("[i] already uid=%d, sandbox=%@\n", getuid(),
+               manager.sandboxEscaped ? @"escaped" : @"active");
+        return;
+    }
 
     UIAlertController *alert =
-        [UIAlertController alertControllerWithTitle:@"Escape sandbox?"
-                                            message:@"Patches the current process sandbox in the kernel (no SpringBoard injection). This grants / read-write access."
+        [UIAlertController alertControllerWithTitle:@"Enable filesystem access?"
+                                            message:@"Patches the current process credential to uid 0 and removes the sandbox in the kernel (no SpringBoard injection). The Files tab can then browse /."
                                      preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Escape" style:UIAlertActionStyleDestructive
+    [alert addAction:[UIAlertAction actionWithTitle:@"Enable" style:UIAlertActionStyleDestructive
                                             handler:^(UIAlertAction *a) {
-        dispatch_async(gKRWQueue, ^{
-            printf("[*] patching sandbox extensions...\n");
-            int r = patch_sandbox_ext();
-            if (r == 0) printf("[+] sandbox escape OK (/ is read/write)\n");
-            else        printf("[-] sandbox escape failed\n");
-        });
+        [manager escalateWithCompletion:^(BOOL ok, NSString *status) {
+            if (ok) printf("[+] filesystem access enabled (%s)\n", status ? status.UTF8String : "");
+            else    printf("[-] filesystem access failed (%s)\n", status ? status.UTF8String : "");
+        }];
     }]];
     [self presentViewController:alert animated:YES completion:nil];
 }

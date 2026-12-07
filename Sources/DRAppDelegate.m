@@ -4,7 +4,7 @@
 //
 
 #import "DRAppDelegate.h"
-#import "DRRootViewController.h"
+#import "DRMainTabBarController.h"
 
 @implementation DRAppDelegate
 
@@ -12,7 +12,9 @@
         didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
     self.window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
     self.window.backgroundColor = [UIColor blackColor];
-    self.window.rootViewController = [[DRRootViewController alloc] init];
+    self.window.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    self.window.tintColor = [UIColor whiteColor];
+    self.window.rootViewController = [[DRMainTabBarController alloc] init];
     [self.window makeKeyAndVisible];
     return YES;
 }

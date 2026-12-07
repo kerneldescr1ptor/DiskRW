@@ -3,7 +3,7 @@
 An iOS app built on top of **darksword-kexploit-fun**. It runs the darksword
 kernel exploit inside the app and, once the exploit succeeds, exposes a built-in
 **full kernel read/write** panel (arbitrary kernel address read, 64-bit read and
-64-bit write).
+64-bit write) plus a **Filza-style file manager** for the whole filesystem.
 
 The Dock injection feature from the original project (`five_icon_dock`) has been
 removed, along with the SpringBoard `RemoteCall` injection path. Nothing is
@@ -17,7 +17,20 @@ injected into SpringBoard.
   - read a 64-bit value
   - write a 64-bit value (with confirmation + readback)
   - kernel base / slide display
-- Optional kernel-only sandbox escape (no injection into other processes)
+- Root + sandbox escape for the current process (ucred patch + sandbox patch),
+  with no injection into other processes
+- Filza-style **File Manager** tab (ported feature set from
+  [rooootdev/lara](https://github.com/rooootdev/lara)):
+  - browse the full filesystem as `/` after the exploit finishes
+  - copy / paste / paste-and-replace, rename, delete, new folder, new file
+  - get info, POSIX permissions, chmod and chown
+  - QuickLook preview and share sheet
+  - built-in text editor for text files, hex dump for binary files
+  - sort order, hidden-file toggle, path jump, app name / bundle ID display
+- Monochrome black UI; only the kernel terminal log is green.
+- Bottom tab bar with **File Manager** and **Kernel** tabs. The File Manager is
+  locked behind a black screen until the exploit finishes and access is enabled,
+  then the app switches to it automatically.
 
 ## Build (TheosWin on Windows)
 
@@ -52,8 +65,12 @@ signing method. Bundle identifier: `com.diskrw.app`. Minimum iOS: 17.0.
 2. Use `BASE` to fill in the kernel base, or type any kernel address.
 3. `READ` hex-dumps memory, `READ 64` prints one 64-bit value.
 4. `WRITE 64` writes one 64-bit value after confirmation and reads it back.
-5. `ESCAPE SANDBOX` optionally patches the app sandbox in the kernel. It does
-   not touch SpringBoard.
+5. `ENABLE ROOT + FILESYSTEM ACCESS` patches the current process credential to
+   uid 0 and removes the sandbox in the kernel. It does not touch SpringBoard.
+   It runs automatically once the exploit succeeds.
+6. After access is ready the app opens the **File Manager** tab at `/`. Use the
+   ellipsis menu for folders, files, sorting, hidden files and path jumps; long
+   press or swipe a row for copy, info, share, rename, chmod, chown and delete.
 
 ## Warning
 
@@ -65,6 +82,7 @@ restore. Use it only on a device whose data you can afford to lose.
 
 - [wh1te4ever/darksword-kexploit-fun](https://github.com/wh1te4ever/darksword-kexploit-fun) — original exploit and research code
 - [AlexDavitoiu/darksword-kexploit-fun](https://github.com/AlexDavitoiu/darksword-kexploit-fun) — upstream fork used here
+- [rooootdev/lara](https://github.com/rooootdev/lara) — file manager feature set ported to UIKit
 - opa334 — original kernel R/W technique and sandbox helpers
 - TheosWin / Theos — build system
 
