@@ -5,6 +5,11 @@
 
 #import "DRFileSystem.h"
 
+#include <sys/stat.h>
+#include <errno.h>
+#include <string.h>
+#include <unistd.h>
+
 static NSDictionary<NSString *, NSString *> *gAppNameCache = nil;
 
 @implementation DRFileEntry
@@ -317,12 +322,153 @@ NSString *DRFileIconName(NSString *path, BOOL isDirectory) {
     return icons[ext] ?: @"doc";
 }
 
+#pragma mark - Write access helpers
+
+static void DRBestEffortClearProtection(NSString *path) {
+    // Data protection can make a file unwritable while the device is locked.
+    // Setting it to None is fine for a root file manager and lets us edit files
+    // inside app bundles regardless of the lock state.
+    NSDictionary *attrs = [[NSFileManager defaultManager] attributesOfItemAtPath:path error:NULL];
+    if (attrs[NSFileProtectionKey] != nil) {
+        [[NSFileManager defaultManager] setAttributes:@{NSFileProtectionKey: NSFileProtectionNone}
+                                        ofItemAtPath:path
+                                               error:NULL];
+    }
+}
+
 BOOL DRClearImmutable(NSString *path) {
+    if (path.length == 0) return NO;
+
+    BOOL ok = YES;
+
+    // UF_IMMUTABLE / UF_APPEND / SF_IMMUTABLE / SF_APPEND, etc.
+    if (chflags(path.fileSystemRepresentation, 0) != 0 && errno != ENOENT) {
+        ok = NO;
+    }
+
     NSError *error = nil;
-    BOOL ok = [[NSFileManager defaultManager] setAttributes:@{NSFileImmutable: @NO}
-                                                   ofItemAtPath:path
-                                                          error:&error];
+    if (![[NSFileManager defaultManager] setAttributes:@{NSFileImmutable: @NO}
+                                          ofItemAtPath:path
+                                                 error:&error]) {
+        // Not fatal: some volumes do not expose this attribute.
+    }
+
+    DRBestEffortClearProtection(path);
     return ok;
+}
+
+BOOL DRPreparePathForWriting(NSString *path) {
+    if (path.length == 0) return NO;
+    DRClearImmutable(path);
+    return DRIsPathWritable(path);
+}
+
+BOOL DRMakePathWritable(NSString *path) {
+    if (path.length == 0) return NO;
+
+    DRPreparePathForWriting(path);
+
+    struct stat st;
+    if (stat(path.fileSystemRepresentation, &st) != 0) return NO;
+
+    mode_t mode = st.st_mode & 07777;
+    mode_t wanted = mode;
+
+    if (S_ISDIR(st.st_mode)) {
+        wanted |= S_IRWXU;                 // owner rwx so we can enter it
+    } else {
+        wanted |= S_IRUSR | S_IWUSR;       // owner read + write
+        if (mode & (S_IXUSR | S_IXGRP | S_IXOTH)) {
+            wanted |= S_IXUSR;             // keep binaries executable
+        }
+    }
+
+    if (wanted == mode) return YES;
+
+    if (chmod(path.fileSystemRepresentation, wanted) == 0) return YES;
+
+    // Last resort: take ownership as root, then retry.
+    chown(path.fileSystemRepresentation, 0, 0);
+    return chmod(path.fileSystemRepresentation, wanted) == 0;
+}
+
+static BOOL DRSetModeExact(NSString *path, mode_t mode) {
+    DRPreparePathForWriting(path);
+    if (chmod(path.fileSystemRepresentation, mode) == 0) return YES;
+    chown(path.fileSystemRepresentation, 0, 0);
+    return chmod(path.fileSystemRepresentation, mode) == 0;
+}
+
+static mode_t DRAdjustedModeForItem(NSString *path, mode_t desired) {
+    struct stat st;
+    if (stat(path.fileSystemRepresentation, &st) != 0) return desired;
+
+    mode_t mode = desired & 07777;
+    if (S_ISDIR(st.st_mode)) {
+        // Directories must stay traversable for their owner.
+        mode |= S_IRUSR | S_IXUSR;
+    } else if (st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH)) {
+        // Do not strip execute bits from Mach-O binaries and scripts.
+        mode |= (st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH));
+    }
+    return mode;
+}
+
+BOOL DRSetPosixPermissions(NSString *path, unsigned short mode, BOOL recursive) {
+    if (path.length == 0) return NO;
+
+    mode_t desired = (mode_t)(mode & 07777);
+    struct stat st;
+    BOOL haveStat = (stat(path.fileSystemRepresentation, &st) == 0);
+    BOOL isDir = haveStat && S_ISDIR(st.st_mode);
+
+    // In recursive mode a folder keeps its owner rwx bit so it stays usable.
+    mode_t rootMode = (recursive && isDir) ? DRAdjustedModeForItem(path, desired) : desired;
+    BOOL ok = DRSetModeExact(path, rootMode);
+
+    if (!recursive || !isDir) return ok;
+
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSDirectoryEnumerator *enumerator = [fm enumeratorAtPath:path];
+    for (NSString *relative in enumerator) {
+        NSString *full = [path stringByAppendingPathComponent:relative];
+        if (!DRSetModeExact(full, DRAdjustedModeForItem(full, desired))) {
+            ok = NO;
+        }
+    }
+    return ok;
+}
+
+BOOL DRApplyPermissionPreset(NSString *path, unsigned short mode, BOOL recursive) {
+    return DRSetPosixPermissions(path, mode, recursive);
+}
+
+BOOL DRIsPathWritable(NSString *path) {
+    if (path.length == 0) return NO;
+    return access(path.fileSystemRepresentation, W_OK) == 0;
+}
+
+NSString *DRWriteAccessDescription(NSString *path) {
+    NSMutableString *out = [NSMutableString string];
+
+    struct stat st;
+    if (stat(path.fileSystemRepresentation, &st) != 0) {
+        int savedErrno = errno;
+        [out appendFormat:@"stat: %s (%d)\nuid=%u gid=%u",
+         strerror(savedErrno), savedErrno, (unsigned)getuid(), (unsigned)getgid()];
+        return out;
+    }
+
+    [out appendFormat:@"mode %@ (%@)\n",
+     DRPosixPermissions(st.st_mode), DRSymbolicPermissions(st.st_mode)];
+    [out appendFormat:@"owner uid:%u gid:%u\n",
+     (unsigned)st.st_uid, (unsigned)st.st_gid];
+    [out appendFormat:@"process uid:%u gid:%u\n",
+     (unsigned)getuid(), (unsigned)getgid()];
+    [out appendFormat:@"writable: %@",
+     access(path.fileSystemRepresentation, W_OK) == 0 ? @"yes" : @"no"];
+
+    return out;
 }
 
 @implementation DRFileClipboard

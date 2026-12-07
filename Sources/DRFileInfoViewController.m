@@ -5,6 +5,7 @@
 
 #import "DRFileInfoViewController.h"
 #import "DRFileSystem.h"
+#import "DRPermissionsViewController.h"
 #import <MobileCoreServices/MobileCoreServices.h>
 
 @interface DRFileInfoViewController ()
@@ -153,6 +154,7 @@
     [perms addObject:@[@"Readable", [fm isReadableFileAtPath:self.path] ? @"Yes" : @"No"]];
     [perms addObject:@[@"Writable", [fm isWritableFileAtPath:self.path] ? @"Yes" : @"No"]];
     [perms addObject:@[@"Executable", [fm isExecutableFileAtPath:self.path] ? @"Yes" : @"No"]];
+    [perms addObject:@[@"Edit Permissions…", @""]];
     [sections addObject:perms];
     [titles addObject:@"Permissions"];
 
@@ -189,6 +191,7 @@
     NSString *key = row[0];
     NSString *value = row.count > 1 ? row[1] : @"";
 
+    BOOL isEditRow = [key isEqualToString:@"Edit Permissions…"];
     BOOL isPathRow = [key isEqualToString:@"Full Path"] || [key isEqualToString:@"Symlink Target"];
 
     NSString *identifier = isPathRow ? @"pathCell" : @"valueCell";
@@ -197,12 +200,22 @@
         UITableViewCellStyle style = isPathRow ? UITableViewCellStyleSubtitle
                                                : UITableViewCellStyleValue1;
         cell = [[UITableViewCell alloc] initWithStyle:style reuseIdentifier:identifier];
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
     }
     cell.backgroundColor = [UIColor blackColor];
+    cell.selectionStyle = isEditRow ? UITableViewCellSelectionStyleDefault
+                                    : UITableViewCellSelectionStyleNone;
+    cell.accessoryType = UITableViewCellAccessoryNone;
 
-    if (isPathRow) {
+    if (isEditRow) {
         cell.textLabel.text = key;
+        cell.textLabel.textColor = [UIColor colorWithRed:0.20 green:0.95 blue:0.45 alpha:1.0];
+        cell.textLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+        cell.detailTextLabel.text = @"";
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        cell.tintColor = [UIColor colorWithRed:0.20 green:0.95 blue:0.45 alpha:1.0];
+    } else if (isPathRow) {
+        cell.textLabel.text = key;
+        cell.textLabel.textColor = [UIColor labelColor];
         cell.textLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
         cell.detailTextLabel.text = value;
         cell.detailTextLabel.font = [UIFont monospacedSystemFontOfSize:12
@@ -211,6 +224,7 @@
         cell.detailTextLabel.numberOfLines = 0;
     } else {
         cell.textLabel.text = key;
+        cell.textLabel.textColor = [UIColor labelColor];
         cell.textLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
         cell.detailTextLabel.text = value;
         cell.detailTextLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
@@ -219,6 +233,26 @@
     }
 
     return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+
+    if (indexPath.section >= (NSInteger)self.sections.count) return;
+    NSArray<NSString *> *row = self.sections[indexPath.section][indexPath.row];
+    if (![row[0] isEqualToString:@"Edit Permissions…"]) return;
+
+    DRPermissionsViewController *editor =
+        [[DRPermissionsViewController alloc] initWithPath:self.path
+                                                    title:self.displayTitle];
+    UINavigationController *navigation =
+        [[UINavigationController alloc] initWithRootViewController:editor];
+
+    if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
+        navigation.modalPresentationStyle = UIModalPresentationFormSheet;
+    }
+
+    [self presentViewController:navigation animated:YES completion:nil];
 }
 
 @end

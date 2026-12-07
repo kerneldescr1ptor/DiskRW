@@ -13,6 +13,7 @@ DiskRW_FILES = \
 	Sources/DRMainTabBarController.m \
 	Sources/DRFilesViewController.m \
 	Sources/DRFileInfoViewController.m \
+	Sources/DRPermissionsViewController.m \
 	Sources/DRTextEditorViewController.m \
 	Sources/DRFileSystem.m \
 	Sources/DRExploitManager.m \

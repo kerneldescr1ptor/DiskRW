@@ -12,6 +12,7 @@
 #import "DRExploitManager.h"
 #import "DRFileSystem.h"
 #import "DRFileInfoViewController.h"
+#import "DRPermissionsViewController.h"
 #import "DRTextEditorViewController.h"
 
 #import <QuickLook/QuickLook.h>
@@ -466,8 +467,22 @@
         replace.attributes = [DRFileClipboard shared].hasItem ? 0 : UIMenuElementAttributesDisabled;
         [actions addObject:replace];
 
-        [actions addObject:[UIAction actionWithTitle:@"Chmod"
+        [actions addObject:[UIAction actionWithTitle:@"Permissions (read/write)"
                                                image:[UIImage systemImageNamed:@"lock.open"]
+                                          identifier:nil
+                                             handler:^(UIAction *action) {
+            [self permissionsEntry:entry];
+        }]];
+
+        [actions addObject:[UIAction actionWithTitle:@"Make Writable"
+                                               image:[UIImage systemImageNamed:@"pencil.and.outline"]
+                                          identifier:nil
+                                             handler:^(UIAction *action) {
+            [self makeWritableEntry:entry];
+        }]];
+
+        [actions addObject:[UIAction actionWithTitle:@"Chmod (octal)"
+                                               image:[UIImage systemImageNamed:@"number"]
                                           identifier:nil
                                              handler:^(UIAction *action) {
             [self chmodEntry:entry];
@@ -827,6 +842,38 @@
     [self showToast:@"Replaced"];
 }
 
+- (void)permissionsEntry:(DRFileEntry *)entry {
+    DRPermissionsViewController *editor =
+        [[DRPermissionsViewController alloc] initWithPath:entry.path
+                                                    title:entry.displayName];
+    UINavigationController *navigation =
+        [[UINavigationController alloc] initWithRootViewController:editor];
+
+    if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
+        navigation.modalPresentationStyle = UIModalPresentationFormSheet;
+    }
+
+    [self presentViewController:navigation animated:YES completion:nil];
+}
+
+- (void)makeWritableEntry:(DRFileEntry *)entry {
+    NSString *path = entry.path;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        BOOL ok = DRMakePathWritable(path);
+        NSString *detail = ok ? @"The item is now writable by DiskR/W."
+                              : DRWriteAccessDescription(path);
+
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (ok) {
+                [self showToast:@"Writable"];
+            } else {
+                [self showAlert:@"Make Writable Failed" message:detail];
+            }
+            [self reloadData];
+        });
+    });
+}
+
 - (void)chmodEntry:(DRFileEntry *)entry {
     NSDictionary *attributes = [[NSFileManager defaultManager] attributesOfItemAtPath:entry.path error:NULL];
     unsigned short mode = 0;
@@ -858,15 +905,12 @@
             return;
         }
 
-        DRClearImmutable(entry.path);
-        errno = 0;
-        int result = chmod(entry.path.fileSystemRepresentation, (mode_t)value);
-        int savedErrno = errno;
-        if (result == 0) {
+        BOOL ok = DRSetPosixPermissions(entry.path, (unsigned short)value, NO);
+        if (ok) {
             [self showToast:[NSString stringWithFormat:@"chmod %lo", value]];
+            [self reloadData];
         } else {
-            [self showAlert:@"Chmod Failed"
-                    message:[NSString stringWithFormat:@"%s (%d)", strerror(savedErrno), savedErrno]];
+            [self showAlert:@"Chmod Failed" message:DRWriteAccessDescription(entry.path)];
         }
     }]];
     [self presentViewController:alert animated:YES completion:nil];
@@ -966,6 +1010,52 @@
     }];
 }
 
+- (void)showQuickPaths:(UIBarButtonItem *)sender {
+    UIAlertController *sheet =
+        [UIAlertController alertControllerWithTitle:@"Quick Paths"
+                                            message:nil
+                                     preferredStyle:UIAlertControllerStyleActionSheet];
+
+    NSArray<NSArray<NSString *> *> *paths = @[
+        @[@"/", @"Filesystem root"],
+        @[@"/var/mobile", @"User home (/var/mobile)"],
+        @[@"/var/containers/Bundle/Application", @"Installed app bundles (.app)"],
+        @[@"/var/containers/Data/Application", @"App data containers"],
+        @[@"/var/mobile/Containers/Data/Application", @"Legacy app data"],
+        @[@"/private/var", @"/private/var"],
+        @[@"/var/jb", @"Jailbreak root (if present)"],
+        @[@"/Applications", @"System applications"],
+        @[@"/System/Library", @"System library (read-only)"],
+        @[@"/var/mobile/Documents", @"App Documents"],
+    ];
+
+    __weak typeof(self) weakSelf = self;
+    for (NSArray<NSString *> *info in paths) {
+        NSString *path = info[0];
+        NSString *title = info[1];
+        [sheet addAction:[UIAlertAction actionWithTitle:title
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction *action) {
+            __strong typeof(weakSelf) self = weakSelf;
+            if (self == nil) return;
+
+            DRFilesViewController *controller =
+                [[DRFilesViewController alloc] initWithPath:path];
+            [self.navigationController pushViewController:controller animated:YES];
+        }]];
+    }
+
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel"
+                                              style:UIAlertActionStyleCancel
+                                            handler:nil]];
+
+    if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
+        sheet.popoverPresentationController.barButtonItem = sender;
+    }
+
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
 - (void)toggleHidden {
     self.showHidden = !self.showHidden;
     [[NSUserDefaults standardUserDefaults] setBool:self.showHidden forKey:@"DRShowHidden"];
@@ -1038,6 +1128,13 @@
     [sheet addAction:[UIAlertAction actionWithTitle:@"Go to Path…" style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *action) {
         [self goToPath];
+    }]];
+
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Quick Paths…" style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *action) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self showQuickPaths:sender];
+        });
     }]];
 
     [sheet addAction:[UIAlertAction actionWithTitle:@"Refresh" style:UIAlertActionStyleDefault

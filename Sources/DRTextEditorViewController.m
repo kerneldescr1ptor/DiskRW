@@ -31,7 +31,7 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
 
-    self.view.backgroundColor = [UIColor systemBackgroundColor];
+    self.view.backgroundColor = [UIColor blackColor];
     self.title = [self.path lastPathComponent] ?: @"Editor";
 
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
@@ -54,7 +54,10 @@
     self.textView.keyboardType = UIKeyboardTypeASCIICapable;
     self.textView.textContainerInset = UIEdgeInsetsMake(12, 10, 12, 10);
     self.textView.alwaysBounceVertical = YES;
-    self.textView.backgroundColor = [UIColor systemBackgroundColor];
+    self.textView.backgroundColor = [UIColor blackColor];
+    self.textView.textColor = [UIColor whiteColor];
+    self.textView.tintColor = [UIColor colorWithRed:0.20 green:0.95 blue:0.45 alpha:1.0];
+    self.textView.keyboardAppearance = UIKeyboardAppearanceDark;
     [self.view addSubview:self.textView];
 
     UIToolbar *accessory = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, 320, 44)];
@@ -130,27 +133,55 @@
     });
 }
 
+- (BOOL)writeText:(NSString *)text atomically:(BOOL)atomic error:(NSError **)error {
+    return [text writeToFile:self.path
+                 atomically:atomic
+                   encoding:NSUTF8StringEncoding
+                      error:error];
+}
+
 - (void)saveTapped {
     [self dismissKeyboard];
 
-    NSError *error = nil;
     NSString *text = self.textView.text ?: @"";
-    BOOL ok = [text writeToFile:self.path
-                     atomically:YES
-                       encoding:NSUTF8StringEncoding
-                          error:&error];
+
+    // Remove immutable flags / data protection first. This is what makes files
+    // inside /var/containers/Bundle/Application/<app>/…app editable.
+    DRPreparePathForWriting(self.path);
+
+    NSError *error = nil;
+    BOOL ok = [self writeText:text atomically:YES error:&error];
+
+    if (!ok) {
+        // Atomic writes need a writable parent directory. Retry in place, which
+        // only needs write permission on the file itself.
+        error = nil;
+        ok = [self writeText:text atomically:NO error:&error];
+    }
+
+    if (!ok) {
+        // Last resort: add the owner write bit and take ownership, then retry.
+        DRMakePathWritable(self.path);
+        error = nil;
+        ok = [self writeText:text atomically:NO error:&error];
+    }
+
     if (ok) {
         self.originalText = text;
         self.saved = YES;
         [self showToast:@"Saved"];
-    } else {
-        UIAlertController *alert =
-            [UIAlertController alertControllerWithTitle:@"Save Failed"
-                                                message:error.localizedDescription ?: @"Unknown error"
-                                         preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
-        [self presentViewController:alert animated:YES completion:nil];
+        return;
     }
+
+    NSString *message = [NSString stringWithFormat:@"%@\n\n%@",
+                         error.localizedDescription ?: @"Unknown error",
+                         DRWriteAccessDescription(self.path)];
+    UIAlertController *alert =
+        [UIAlertController alertControllerWithTitle:@"Save Failed"
+                                            message:message
+                                     preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)showToast:(NSString *)message {

@@ -22,9 +22,17 @@ injected into SpringBoard.
   - browse the full filesystem as `/` after the exploit finishes
   - copy / paste / paste-and-replace, rename, delete, new folder, new file
   - get info, POSIX permissions, chmod and chown
+  - **Permissions editor**: read / write / execute switches for owner, group
+    and other, one-tap presets (`0644`, `0755`, `0666`, `0777`, `0600`, `0700`,
+    `0444`, `0555`) and optional recursive apply for folders
+  - **Make Writable** action that clears `chflags` immutable/append flags,
+    removes the data-protection class, fixes ownership and adds the owner
+    write bit
   - QuickLook preview and share sheet
-  - built-in text editor for text files, hex dump for binary files
-  - sort order, hidden-file toggle, path jump, app name / bundle ID display
+  - built-in text editor for text files (saves in place when the parent folder
+    is read-only), hex dump for binary files
+  - sort order, hidden-file toggle, path jump, quick-path list, app name /
+    bundle ID display
 - Monochrome black UI; only the kernel terminal log is green.
 - Bottom tab bar with **File Manager** and **Kernel** tabs. The File Manager is
   locked behind a black screen until the exploit finishes and access is enabled,
@@ -66,6 +74,32 @@ signing method. Bundle identifier: `com.diskrw.app`. Minimum iOS: 17.0.
    ellipsis menu for folders, files, sorting, hidden files and path jumps; long
    press or swipe a row for copy, info, share, rename, chmod, chown and delete.
 4. The **Kernel** tab shows the live exploit log and kernel base/slide.
+
+## Writable paths (v1.4)
+
+After the exploit finishes, `patch_sandbox_ext()` replaces the app's container
+extension with a `com.apple.app-sandbox.read-write` extension rooted at `/`, and
+`dr_elevate_to_root()` patches the process credentials to `uid=0 gid=0`. This
+makes the data volume writable, in particular:
+
+```text
+/                              (data volume; the sealed system volume stays read-only)
+/var
+/private/var
+/var/mobile
+/var/mobile/Containers/Data/Application
+/var/mobile/Documents
+/var/containers/Bundle/Application       <- every installed app's .app bundle
+/var/containers/Data/Application
+/var/containers/Shared/AppGroup
+/Applications                            (preinstalled app bundles on the data volume)
+/var/jb                                  (only if a jailbreak root exists)
+```
+
+Writing inside a `.app` invalidates that app's code signature, so the edited app
+may no longer launch until it is re-signed or reinstalled. `chmod`/`chown` work
+on all of the paths above; the sealed system volume (`/System`, the cryptexes
+under `/System/Cryptexes`) is still read-only.
 
 ## Warning
 
