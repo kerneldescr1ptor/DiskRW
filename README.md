@@ -1,9 +1,9 @@
 # DiskR/W
 
 An iOS app built on top of **darksword-kexploit-fun**. It runs the darksword
-kernel exploit inside the app and, once the exploit succeeds, exposes a built-in
-**full kernel read/write** panel (arbitrary kernel address read, 64-bit read and
-64-bit write) plus a **Filza-style file manager** for the whole filesystem.
+kernel exploit inside the app and, once the exploit succeeds, exposes a
+**Filza-style file manager** for the whole filesystem. The manual kernel
+read/write panel has been removed; the Kernel tab is now a live exploit log.
 
 The Dock injection feature from the original project (`five_icon_dock`) has been
 removed, along with the SpringBoard `RemoteCall` injection path. Nothing is
@@ -12,11 +12,9 @@ injected into SpringBoard.
 ## Features
 
 - darksword kernel exploit (iOS/iPadOS 17.0 – 26.0.x, except A19/M5 devices)
-- Built-in kernel R/W console:
-  - read arbitrary kernel memory (hex dump)
-  - read a 64-bit value
-  - write a 64-bit value (with confirmation + readback)
-  - kernel base / slide display
+- Live kernel log terminal (the only green element in the UI)
+- If the exploit cannot run on this device/kernel, the app stays open and shows
+  a failure status instead of closing itself
 - Root + sandbox escape for the current process (ucred patch + sandbox patch),
   with no injection into other processes
 - Filza-style **File Manager** tab (ported feature set from
@@ -62,15 +60,12 @@ signing method. Bundle identifier: `com.diskrw.app`. Minimum iOS: 17.0.
 ## Usage
 
 1. Launch DiskR/W and wait for `[READY] full kernel r/w`.
-2. Use `BASE` to fill in the kernel base, or type any kernel address.
-3. `READ` hex-dumps memory, `READ 64` prints one 64-bit value.
-4. `WRITE 64` writes one 64-bit value after confirmation and reads it back.
-5. `ENABLE ROOT + FILESYSTEM ACCESS` patches the current process credential to
-   uid 0 and removes the sandbox in the kernel. It does not touch SpringBoard.
-   It runs automatically once the exploit succeeds.
-6. After access is ready the app opens the **File Manager** tab at `/`. Use the
+2. Root + sandbox access are enabled automatically once the exploit succeeds. If
+   the exploit cannot complete, the app stays open and reports `[FAIL]`.
+3. After access is ready the app opens the **File Manager** tab at `/`. Use the
    ellipsis menu for folders, files, sorting, hidden files and path jumps; long
    press or swipe a row for copy, info, share, rename, chmod, chown and delete.
+4. The **Kernel** tab shows the live exploit log and kernel base/slide.
 
 ## Warning
 

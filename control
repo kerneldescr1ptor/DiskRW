@@ -1,6 +1,6 @@
 Package: com.diskrw.app
 Name: DiskR/W
-Version: 1.1
+Version: 1.2
 Architecture: iphoneos-arm
 Description: darksword kernel exploit with a full kernel read/write panel and a Filza-style file manager. Rebuilt for TheosWin.
 Maintainer: DiskR/W
